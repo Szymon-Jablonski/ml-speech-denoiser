@@ -1,102 +1,68 @@
 # Speech Audio Denoiser
 
-A university machine learning project that uses PyTorch to reduce background noise in speech recordings. A model takes a noisy recording and tries to produce a cleaner version. The result is compared with the clean reference and with other denoising methods. The goal is to learn and experiment, not to remove every kind of noise perfectly.
+## How to run the notebooks
 
-**Tools:** Python, PyTorch, `torchaudio`, spectrograms (STFT), objective metrics and listening tests.
-
-**Data:** clean Polish speech from [Common Voice](https://commonvoice.mozilla.org/) mixed with environmental noise from [UrbanSound8K](https://urbansounddataset.weebly.com/urbansound8k.html).
-
-## Denoising Approaches
-
-We compare two training objectives. Both use the same network architecture, data splits and evaluation, so any difference in results comes from the objective itself.
-
-### 1. Supervised (noisy → clean)
-
-Mix clean speech $x(t)$ with noise $n(t)$, where $\alpha$ sets the signal-to-noise ratio (SNR):
-
-```math
-y(t) = x(t) + \alpha \, n(t)
-```
-
-The network $f_\theta$ (a small CNN or U-Net) maps the noisy spectrogram to the clean one:
-
-```math
-Y = \mathrm{STFT}(y), \quad X = \mathrm{STFT}(x), \quad \hat{X} = f_\theta(Y), \quad \mathcal{L}_{\mathrm{sup}} = \lVert \hat{X} - X \rVert_1
-```
-
-The first version predicts magnitude spectrograms. To turn the output back into audio, it reuses the phase of the noisy input, which is an approximation. A later version can predict the complex STFT (real and imaginary parts) instead. Clean and noise recordings are split into train, validation and test sets **before** mixing, so related mixtures cannot leak across splits.
-
-### 2. Self-supervised Noise2Noise (noisy → noisy)
-
-Make two noisy versions of the same clean recording, each with its own independently sampled zero-mean noise:
-
-```math
-y_1(t) = x(t) + n_1(t), \qquad y_2(t) = x(t) + n_2(t)
-```
-
-```math
-\hat{Y}_2 = f_\theta(Y_1), \qquad \mathcal{L}_{\mathrm{N2N}} = \lVert \hat{Y}_2 - Y_2 \rVert_2^2
-```
-
-The two noise signals are unrelated, so the model cannot learn to predict $n_2$. The prediction that minimises the expected error is therefore the clean speech. This argument holds for the **complex STFT** or the waveform, because both are linear in the signal. It does not hold for magnitude spectrograms. At inference time the model needs only one noisy recording.
-
-> [!IMPORTANT]
-> Both noisy versions are still made from clean recordings. This shows the training objective works, but it does not show learning from naturally noisy, unlabelled data.
-
-### Workflow
-
-1. Inspect the data and create leakage-safe splits.
-2. Build a shared pipeline: mixing, SNR control, STFT and inverse STFT. Check that audio comes back unchanged when no denoising is applied.
-3. Train the supervised baseline, then Noise2Noise with the same architecture.
-4. Evaluate both on the same held-out mixtures, using metrics and listening.
-5. Discuss limitations: noise type, SNR, data size, phase handling and the Noise2Noise assumptions.
-
-## Running in Google Colab
-
-The notebooks are designed for Google Colab, so training can use its free GPU.
+1. Open the shared Google Drive folder: https://drive.google.com/drive/folders/1FogEgAKr39y7ODDGQTP3SFny2-JZ5sPK?usp=sharing
+2. Right-click the folder, choose **Organize → Add shortcut** and put the shortcut in **My Drive**, named **`Denoiser`**.
+3. Open a notebook in Google Colab, select *Runtime → Change runtime type → T4 GPU* and run the cells from top to bottom.
 
 | Notebook | Open |
 |---|---|
-| `denoiser_generate_datasets.ipynb` | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Szymon-Jablonski/ml-speech-denoiser/blob/main/denoiser_generate_datasets.ipynb) |
 | `denoiser_cnn.ipynb` | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Szymon-Jablonski/ml-speech-denoiser/blob/main/denoiser_cnn.ipynb) |
-| `denoiser_noise2noise.ipynb` | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Szymon-Jablonski/ml-speech-denoiser/blob/main/denoiser_noise2noise.ipynb) |
+| `denoiser_ont.ipynb` | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Szymon-Jablonski/ml-speech-denoiser/blob/main/denoiser_ont.ipynb) |
 
-### 1. Add the shared data folder to your Drive
+Trained models are saved on Drive under `MyDrive/Denoiser/models/`, so training continues where it stopped if Colab disconnects. To run locally instead, extract `DenoiserDataV2.tar` into the repository root.
 
-The datasets are stored in a shared Google Drive folder:
-https://drive.google.com/drive/folders/1FogEgAKr39y7ODDGQTP3SFny2-JZ5sPK?usp=sharing
+## About the project
 
-The notebooks expect the data at `MyDrive/Denoiser/`. To set this up:
+A university machine learning project that removes background noise from speech recordings with PyTorch. We compare a supervised approach, which learns from noisy and clean pairs, with a self-supervised one that never sees clean speech during training.
 
-1. Open the link above, right-click the folder and choose **Organize → Add shortcut**. Pick **My Drive** as the location.
-2. Make sure the shortcut is named **`Denoiser`**. It should contain `CommonVoice27_PL.tar`, `UrbanSound8K.tar` and `DenoiserData.tar`.
+**Data:** clean Polish speech from [Common Voice](https://commonvoice.mozilla.org/) mixed with noise from [UrbanSound8K](https://urbansounddataset.weebly.com/urbansound8k.html) and synthetic white / pink / brown noise at 10, 5 and 0 dB SNR. The test set has speakers, sentences and noise recordings that appear in neither train nor validation.
 
-### 2. Run a notebook
+**Evaluation:** SI-SDR, PESQ and STOI on the test set, plus listening.
 
-1. Open the notebook with one of the badges above. You can also go to *File → Open notebook → GitHub* in Colab and paste the repository URL.
-2. Select *Runtime → Change runtime type → T4 GPU*.
-3. Run the first cell. It mounts your Drive:
-   ```python
-   from google.colab import drive
-   drive.mount('/content/drive')
-   ```
-   Allow access when prompted. The shared files then appear under `/content/drive/MyDrive/Denoiser/`.
-4. Run the remaining cells from top to bottom. They unpack the `.tar` archives to `/content/`, which is Colab's fast local disk, and install the required packages.
+## Approaches
 
-Colab's local disk is wiped when the runtime disconnects. Keep anything you want to reuse, such as datasets or checkpoints, on Drive. Changes you make in Colab are not saved to this repository. Use *File → Save a copy in GitHub*, or download the `.ipynb` file and commit it yourself.
+### 1. Supervised CNNs (noisy → clean)
 
-### Running locally (optional)
+Following [1], we train small U-Nets to map a noisy recording to the clean one, with an L1 loss on the waveform plus an L1 loss on the log spectrogram. Three models of the same size differ only in their input:
 
-To run locally, put the extracted datasets in the repository root and replace the `/content/...` paths in the notebooks with your local paths. Skip the `drive.mount` cell.
+- **Waveform:** a 1-D U-Net that outputs the clean waveform directly.
+- **Spectrogram:** a 2-D U-Net on the STFT that predicts a mask between 0 and 1.
+- **Mel spectrogram:** the same on 80 Mel bands.
 
-```bash
-pip install torch torchaudio soundfile matplotlib pandas tqdm jupyter
-jupyter notebook
-```
+The mask models reuse the phase of the noisy input.
 
-## Repository Structure
+### 2. Self-supervised Only-Noisy Training (noisy → noisy)
 
-- [`denoiser_generate_datasets.ipynb`](denoiser_generate_datasets.ipynb): builds the training and validation sets. It mixes Common Voice speech with UrbanSound8K noise at a chosen SNR and saves the result as `DenoiserData.tar`.
-- [`denoiser_cnn.ipynb`](denoiser_cnn.ipynb): the supervised CNN denoiser. It loads `DenoiserData`, generates spectrograms, and covers the model, training and evaluation.
-- [`denoiser_noise2noise.ipynb`](denoiser_noise2noise.ipynb): the self-supervised Noise2Noise denoiser (work in progress).
-- `README.md`: project description and instructions.
+ONT [2] learns from single noisy recordings. Neighbouring samples of a recording are randomly split into two half-length signals, $s_1(y)$ and $s_2(y)$. The speech in both is almost the same, while white noise is independent between them. The network learns $s_1(y) \to s_2(y)$, and since it cannot predict the noise in the target, it learns to output the speech. A regularisation term keeps the output from becoming too smooth. The model is DCUNet-10 [3], a complex-valued U-Net that changes both the magnitude and the phase.
+
+The noise is still added artificially (white noise at 0 dB SNR), but clean speech is used only for the metrics. ONT needs noise that is independent between neighbouring samples, so it should work worse on real-world noise.
+
+## Data used by each notebook
+
+Both notebooks use the same speech recordings from `DenoiserDataV2` (44.1 kHz, mono, 1–11 s each, about 5 s on average), but different noise:
+
+| | `denoiser_cnn.ipynb` | `denoiser_ont.ipynb` |
+|---|---|---|
+| Training data | noisy + clean pairs | noisy recordings only |
+| Noise | UrbanSound8K (70 %), white / pink / brown (30 %) | white noise only |
+| Training SNR | 10, 5 and 0 dB | 0 dB |
+| Test SNR | 10, 5 and 0 dB | −5, 0, 5 and 10 dB |
+| Train / val / test recordings | 7000 / 1750 / 100 | 7000 / 200 / 100 |
+| Noise mixed in by | the dataset (`noisy` files) | the notebook (clean files + own white noise) |
+
+> [!IMPORTANT]
+> **The results of the two notebooks are not directly comparable.** The CNNs are trained and tested on real-world and coloured noise, which is much harder, while ONT is trained and tested only on white noise, which suits its assumptions. The SNRs and the validation sets also differ. The test speech is the same, but the noise added to it is not.
+
+## Repository structure
+
+- [`generate_dataset_v2.py`](generate_dataset_v2.py): builds the `DenoiserDataV2` dataset.
+- [`denoiser_cnn.ipynb`](denoiser_cnn.ipynb): the supervised U-Nets (waveform, spectrogram, Mel).
+- [`denoiser_ont.ipynb`](denoiser_ont.ipynb): the self-supervised ONT denoiser.
+
+## References
+
+1. A. Défossez, G. Synnaeve, Y. Adi, "Real Time Speech Enhancement in the Waveform Domain," *Interspeech*, 2020. [arXiv:2006.12847](https://arxiv.org/abs/2006.12847)
+2. J. Wu, Q. Li, G. Yang, L. Li, L. Senhadji, H. Shu, "Self-Supervised Speech Denoising Using Only Noisy Audio Signals," *Speech Communication*, 2023. [arXiv:2111.00242](https://arxiv.org/abs/2111.00242)
+3. H.-S. Choi, J.-H. Kim, J. Huh, A. Kim, J.-W. Ha, K. Lee, "Phase-Aware Speech Enhancement with Deep Complex U-Net," *ICLR*, 2019. [arXiv:1903.03107](https://arxiv.org/abs/1903.03107)
